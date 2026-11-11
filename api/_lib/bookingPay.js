@@ -31,6 +31,13 @@ const STAMPS_PER_VOUCHER = 10
 /** Throttle on the paid SlipOK API: failed checks per customer per window. */
 const SLIP_FAIL_LIMIT = 8
 const SLIP_FAIL_WINDOW_MS = 60 * 60 * 1000
+// SlipOK codes that mean the shop's own account is broken (bad branch or key,
+// package expired, quota used up), not that the customer's slip is wrong.
+const SLIPOK_SHOP_SIDE = new Set(['1001', '1002', '1003', '1004'])
+// Biller ID and merchant name inside public/qr-bounce-pickleball.jpg.
+// Update these together with that image.
+const SHOP_QR_BILLER_ID = '010753600031501'
+const SHOP_QR_NAME = 'BOUNCE PICKLEBALL'
 /** PDPA: payment slips are kept 2 years (accounting/dispute window), then deleted. */
 export const SLIP_RETENTION_DAYS = 730
 
@@ -137,7 +144,30 @@ function assertReceiverIsShop(data, settings) {
     if (e.includes(f) || f.includes(e)) return true
     return f.includes(e.slice(-4))
   }))
-  if (!ok) throw httpError(400, 'receiver_mismatch')
+  if (ok) return
+  if (paidViaShopQr(data?.receiver, settings)) return
+  console.warn('[pay] receiver mismatch', JSON.stringify(data?.receiver || {}).slice(0, 300))
+  throw httpError(400, 'receiver_mismatch')
+}
+
+const normName = (s) => String(s || '').toLowerCase().replace(/[\s.()]/g, '')
+
+/**
+ * Paying by the shop QR names the KBank biller, not the account, and SlipOK
+ * masks it ("XXXXXXXXXXX1501"). A short tail alone is too weak, so the masked
+ * value must have the biller's length and digits, and the payee name must be
+ * the shop's.
+ */
+function paidViaShopQr(receiver, settings) {
+  const proxy = receiver?.proxy || {}
+  if (String(proxy.type || '').toUpperCase() !== 'BILLERID') return false
+  const masked = String(proxy.value || '').replace(/[\s-]/g, '')
+  if (masked.length !== SHOP_QR_BILLER_ID.length) return false
+  const digitsMatch = [...masked].every((ch, i) => !/\d/.test(ch) || ch === SHOP_QR_BILLER_ID[i])
+  if (!digitsMatch || !/\d{4}$/.test(masked)) return false
+  const names = [settings.payAccountName, SHOP_QR_NAME].map(normName).filter((n) => n.length >= 6)
+  return [receiver?.displayName, receiver?.name].map(normName)
+    .some((n) => n.length >= 6 && names.some((s) => s.startsWith(n) || n.startsWith(s)))
 }
 
 function paymentFromSlipOk(data, amount, settings) {
@@ -179,6 +209,10 @@ async function verifySlipWithSlipOk({ base64, amount, settings }) {
   const data = json.data || {}
   const code = json.code != null ? String(json.code) : ''
   if (json.success === true) return paymentFromSlipOk(data, amount, settings)
+  if (SLIPOK_SHOP_SIDE.has(code)) {
+    console.error('[pay] SlipOK account problem', code, json.message || '')
+    throw httpError(503, 'slip_unavailable', { detail: `slipok ${code}` })
+  }
   throw httpError(400, code || 'slip_failed', { message: json.message || '' })
 }
 
@@ -339,7 +373,7 @@ export async function handleBookingPay(req, res) {
       try {
         payment = await verifySlipWithSlipOk({ base64: slipBase64, amount: total, settings })
       } catch (e) {
-        if (e?.code !== 'notconfigured') await recordSlipFailure(db, uid)
+        if (e?.code !== 'notconfigured' && e?.code !== 'slip_unavailable') await recordSlipFailure(db, uid)
         throw e
       }
       objectPath = slipObjectPath(payment.transRef, createdAt)

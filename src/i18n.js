@@ -119,6 +119,7 @@ export const DICT = {
   slipErr_nomember: { th: 'ไม่พบบัญชีสมาชิก — เข้าสู่ระบบใหม่', en: 'Member account not found — log in again' },
   slipErr_suspended: { th: 'บัญชีถูกระงับ — ติดต่อพนักงาน', en: 'Account suspended — please contact staff' },
   slipErr_network: { th: 'เชื่อมต่อไม่ได้ — ลองใหม่อีกครั้ง', en: 'Connection failed — please retry' },
+  slipErr_slip_unavailable: { th: 'ระบบตรวจสลิปของร้านขัดข้องชั่วคราว — แจ้งพนักงานพร้อมสลิปนี้เพื่อยืนยันการจอง', en: 'The shop slip checker is down — show this slip to staff to confirm your booking' },
   slipErr_slip_network: { th: 'ระบบตรวจสลิปไม่ตอบสนอง — ลองใหม่อีกครั้ง', en: 'Slip checker did not respond — please retry' },
   slipErr_unverified: { th: 'ยืนยันอีเมลก่อนจอง — เปิดลิงก์ในอีเมลที่ส่งให้ตอนสมัคร', en: 'Verify your email before booking — open the link we sent you' },
   slipErr_too_many_slips: { th: 'ตรวจสลิปไม่ผ่านหลายครั้งเกินไป — รอสักครู่แล้วลองใหม่ หรือติดต่อพนักงาน', en: 'Too many failed slip checks — wait a while and retry, or ask staff' },
