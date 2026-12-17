@@ -22,7 +22,7 @@ import {
   getEnv, initAdmin, readJsonBody, jsonSender, verifyCustomer, storageBucket, newId,
 } from './serverAdmin.js'
 import {
-  isPeak, sortSlotItems, genRef, todayISO, nowLocalISO, voucherCoverIndexes, newVoucherDates, voucherExpired,
+  slotQuote, sortSlotItems, genRef, todayISO, nowLocalISO, voucherCoverIndexes, newVoucherDates, voucherExpired,
 } from '../../src/data/index.js'
 
 const MAX_ITEMS = 12
@@ -343,9 +343,9 @@ export async function handleBookingPay(req, res) {
       if (it.hour < Number(court.open) || it.hour >= Number(court.close)) throw httpError(400, 'slot_closed')
       if ((court.blocked || []).some((b) => b.date === it.date && b.hour === it.hour)) throw httpError(400, 'slot_closed')
       if (!slotInWindow(it, settings)) throw httpError(400, 'slot_window')
-      const base = Number(isPeak(it.hour, court, it.date) ? court.pricePeak : court.priceOff)
-      if (!Number.isFinite(base) || base < 0) throw httpError(500, 'price_missing')
-      return { ...it, base }
+      const quote = slotQuote(court, it.date, it.hour)
+      if (!quote.ok) throw httpError(500, 'price_missing')
+      return { ...it, base: quote.price }
     })
 
     // ── each voucher is the caller's own and unused. Peak hours are allowed.

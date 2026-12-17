@@ -14,7 +14,7 @@ export default function UserApp() {
   const { lang, switchLang, user, notifications, markNotifsRead } = useStore()
   const [cartHost, setCartHost] = useState(null)
   const [screen, setScreen] = useState('home')   // home | booking | bookings | membership | login
-  const [cart, setCart] = useState(null)         // { date, items: [{courtId, hour}] }
+  const [cart, setCart] = useState(null)         // { date, items: [{courtId, date, hour}] }
   const [afterLogin, setAfterLogin] = useState(null)
   const [notifOpen, setNotifOpen] = useState(false)
   const [phoneGate, setPhoneGate] = useState(false)

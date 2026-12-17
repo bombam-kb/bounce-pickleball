@@ -1,7 +1,7 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { useStore } from '../store.jsx'
 import { t } from '../i18n.js'
-import { todayISO, isPeak, voucherExpired } from '../data/index.js'
+import { todayISO, slotQuote, voucherExpired } from '../data/index.js'
 import { ChannelChip, hourLabel, useDateRange, DateRangeBar, Icon, AvatarGlyph, downloadCSV } from '../components/ui.jsx'
 
 const BarRow = ({ label, value, max, suffix = '', color = 'var(--lime)' }) => (
@@ -14,7 +14,8 @@ const BarRow = ({ label, value, max, suffix = '', color = 'var(--lime)' }) => (
 )
 
 export default function Analytics() {
-  const { lang, bookings, courts, members, vouchers, logAdmin } = useStore()
+  const { lang, bookings, courts, reloadCourts, members, vouchers, logAdmin } = useStore()
+  useEffect(() => { reloadCourts().catch(() => {}) }, [reloadCourts])
   const th = lang === 'th'
   const T = todayISO()
   const live = bookings.filter((b) => b.status !== 'cancelled')
@@ -37,7 +38,7 @@ export default function Analytics() {
   // peak vs off-peak
   const peakRev = inRange.filter((b) => {
     const c = courts.find((x) => x.id === b.courtId)
-    return isPeak(b.hour, c, b.date)
+    return slotQuote(c, b.date, b.hour).peak
   }).reduce((s, b) => s + b.total, 0)
   const offRev = revenueRange - peakRev
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useStore } from '../store.jsx'
 import { t, fmtDate, fmtDateYear, DICT } from '../i18n.js'
-import { isPeak, sortSlotItems, voucherCoverIndexes, voucherExpired, isoDay } from '../data/index.js'
+import { slotQuote, sortSlotItems, voucherCoverIndexes, voucherExpired, isoDay } from '../data/index.js'
 import { Icon, Modal, hourRangeLabel, printSlip } from '../components/ui.jsx'
 
 const SLIP_MAX_EDGE = 1600
@@ -201,7 +201,7 @@ function payErrorKey(code) {
 
 // step: summary → qr (if promptpay) → success
 export default function Booking({ cart, onDone, onBack, initialVoucherId }) {
-  const { lang, courts, user, vouchers, createMultiBooking, settings } = useStore()
+  const { lang, courts, reloadCourts, user, vouchers, createMultiBooking, settings } = useStore()
   const { date, items: rawItems } = cart
   const items = sortSlotItems(rawItems, courts.map((c) => c.id))
 
@@ -212,6 +212,7 @@ export default function Booking({ cart, onDone, onBack, initialVoucherId }) {
   const [slipData, setSlipData] = useState('')
   const [slipBusy, setSlipBusy] = useState(false)
   const [slipErr, setSlipErr] = useState('')
+  const [priceNote, setPriceNote] = useState(false)
   const fileRef = useRef(null)
   const pickGen = useRef(0)
   const seededVoucher = useRef(false)
@@ -224,12 +225,20 @@ export default function Booking({ cart, onDone, onBack, initialVoucherId }) {
     if (slipPreview) URL.revokeObjectURL(slipPreview)
   }, [slipPreview])
 
-  const priced = items.map((it) => {
-    const court = courts.find((c) => c.id === it.courtId)
-    const peak = isPeak(it.hour, court, it.date)
-    return { ...it, court, peak, price: peak ? (court?.pricePeak ?? 0) : (court?.priceOff ?? 0) }
+  const quoteItems = (liveCourts, source = items) => source.map((it) => {
+    const court = liveCourts.find((c) => c.id === it.courtId)
+    const slotDate = it.date || date
+    const q = slotQuote(court, slotDate, it.hour)
+    return { ...it, date: slotDate, court, peak: q.peak, price: q.price }
   })
+  const amountOf = (rows, ids = voucherIds) => {
+    const coveredRows = new Set(voucherCoverIndexes(rows.map((p) => p.price), ids.length))
+    return rows.reduce((s, it, i) => s + (coveredRows.has(i) ? 0 : it.price), 0)
+  }
+  const priced = quoteItems(courts)
   const subtotal = priced.reduce((s, x) => s + x.price, 0)
+
+  useEffect(() => { reloadCourts().catch(() => {}) }, [reloadCourts])
   const myVouchers = vouchers
     .filter((v) => v.userId === user?.id && !v.used && !v.revoked && !voucherExpired(v))
     .sort((a, b) => String(a.expiry || '9999').localeCompare(String(b.expiry || '9999')))
@@ -274,11 +283,26 @@ export default function Booking({ cart, onDone, onBack, initialVoucherId }) {
     setStep('summary')
   }
 
+  // Re-read courts and re-quote. Returns false when the amount on screen is stale.
+  const priceStillCurrent = async () => {
+    const live = await reloadCourts()
+    if (!live.length) throw Object.assign(new Error('network'), { code: 'network' })
+    const next = amountOf(quoteItems(live))
+    if (next !== total) {
+      setPriceNote(true)
+      clearSlip()
+      setStep('summary')
+      return false
+    }
+    setPriceNote(false)
+    return true
+  }
+
   // Nothing is booked until the server says so: price, slip and voucher are all
   // re-checked in `/api/bookings/pay`. Throws with `code` on failure.
   const finish = async (opts = {}) => {
     const r = await createMultiBooking(
-      items.map((it) => ({ courtId: it.courtId, date, hour: it.hour })),
+      priced.map((it) => ({ courtId: it.courtId, date: it.date, hour: it.hour })),
       { voucherIds, slip: opts.slip })
     setResult(r)
     setStep('success')
@@ -288,12 +312,20 @@ export default function Booking({ cart, onDone, onBack, initialVoucherId }) {
   const doPay = async () => {
     if (total > 0) {
       if (!payReady) { alert(t('promptPayMissing', lang)); return }
+      try {
+        if (!(await priceStillCurrent())) return
+      } catch (e) {
+        setPriceNote(false)
+        alert(t(payErrorKey(e?.code), lang))
+        return
+      }
       setStep('qr')
       return
     }
     if (slipBusy) return
     setSlipBusy(true)
     try {
+      if (!(await priceStillCurrent())) { setSlipBusy(false); return }
       await finish()
     } catch (e) {
       console.error('[Bounce] booking failed', e)
@@ -323,10 +355,22 @@ export default function Booking({ cart, onDone, onBack, initialVoucherId }) {
 
   const confirmAndPay = async () => {
     if (!slipData || slipBusy) return
+    setSlipBusy(true)
+    setSlipErr('')
+    try {
+      if (!(await priceStillCurrent())) {
+        setSlipBusy(false)
+        return
+      }
+    } catch (e) {
+      setSlipErr(t(payErrorKey(e?.code), lang))
+      setSlipBusy(false)
+      return
+    }
+    setSlipBusy(false)
     const ok = window.confirm(t('confirmSlipAsk', lang, { n: total }))
     if (!ok) return
     setSlipBusy(true)
-    setSlipErr('')
     try {
       await finish({ slip: slipData })
     } catch (e) {
@@ -459,6 +503,12 @@ export default function Booking({ cart, onDone, onBack, initialVoucherId }) {
           <span className="num" style={{ fontSize: 28, color: 'var(--lime)' }}>{total === 0 ? t('free', lang) : `฿${total}`}</span>
         </div>
       </div>
+
+      {priceNote && (
+        <div className="chip chip-red mt-3" style={{ width: '100%', whiteSpace: 'normal', justifyContent: 'center' }}>
+          {t('priceChanged', lang)}
+        </div>
+      )}
 
       {total > 0 && (
         <div className="mt-3">

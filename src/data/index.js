@@ -215,6 +215,14 @@ export const isPeak = (hour, court, date) => {
   return !!w && hour >= w.from && hour < w.to
 }
 
+/** Current price for one slot. Reads the court's live peak schedule and rates. */
+export const slotQuote = (court, date, hour) => {
+  const peak = !!(court && isPeak(Number(hour), court, date))
+  const n = Number(court ? (peak ? court.pricePeak : court.priceOff) : NaN)
+  const ok = Number.isFinite(n) && n >= 0
+  return { peak, price: ok ? n : 0, ok }
+}
+
 export const COURTS = [
   {
     id: 'c1', name: 'Court 1 — Center', nameTh: 'คอร์ท 1 — เซ็นเตอร์',
@@ -286,7 +294,7 @@ let bid = 0
 const B = (userId, courtId, dayOffset, hour, opts = {}) => {
   const date = addDays(T, dayOffset)
   const court = COURTS.find((c) => c.id === courtId)
-  const price = isPeak(hour, court, date) ? court.pricePeak : court.priceOff
+  const price = slotQuote(court, date, hour).price
   return {
     id: 'b' + ++bid, ref: 'BNC-' + String(1000 + bid),
     userId, courtId, date, hour, duration: 60,

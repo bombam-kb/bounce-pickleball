@@ -1,7 +1,7 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useStore } from '../store.jsx'
 import { t, fmtDate, DAY_NAMES } from '../i18n.js'
-import { todayISO, addDays, isPeak, formatAccountNo } from '../data/index.js'
+import { todayISO, addDays, slotQuote, formatAccountNo } from '../data/index.js'
 import { Icon, Modal, StatusChip, hourLabel, hourRangeLabel, CalendarModal, AvatarGlyph } from '../components/ui.jsx'
 import BookForCustomerModal from './BookFor.jsx'
 
@@ -53,12 +53,14 @@ function startOfWeek(iso) {
 }
 
 export default function CourtQueue() {
-  const { lang, courts, bookings, members, cancelBooking, logAdmin } = useStore()
+  const { lang, courts, reloadCourts, bookings, members, cancelBooking, logAdmin } = useStore()
   const today = todayISO()
   const [date, setDate] = useState(today)
   const [calOpen, setCalOpen] = useState(false)
   const [seed, setSeed] = useState(null)
   const [detail, setDetail] = useState(null)
+
+  useEffect(() => { reloadCourts().catch(() => {}) }, [date, reloadCourts])
 
   const activeCourts = courts.filter((c) => c.active)
   const openHour = activeCourts.length ? Math.min(...activeCourts.map((c) => c.open)) : 0
@@ -80,7 +82,8 @@ export default function CourtQueue() {
       return { kind: 'booked', booking, member, past: isPastSlot(date, hour) }
     }
     if (isPastSlot(date, hour)) return { kind: 'past' }
-    return { kind: 'free', peak: isPeak(hour, court, date) }
+    const quote = slotQuote(court, date, hour)
+    return { kind: 'free', peak: quote.peak, price: quote.price }
   }
 
   const onCell = (court, hour, info) => {
@@ -192,7 +195,7 @@ export default function CourtQueue() {
                     const info = cellInfo(c, hour)
                     const label = info.kind === 'booked'
                       ? (shortName(info.member?.name) || t('slotBooked', lang))
-                      : info.kind === 'free' ? t('slotFree', lang)
+                      : info.kind === 'free' ? `฿${info.price}`
                         : info.kind === 'past' ? t('slotPast', lang)
                           : t('slotClosed', lang)
                     const clickable = info.kind === 'free' || info.kind === 'booked'

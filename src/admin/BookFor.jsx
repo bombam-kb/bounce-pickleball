@@ -1,12 +1,12 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useStore } from '../store.jsx'
 import { t, fmtDate } from '../i18n.js'
-import { todayISO, isPeak, sortSlotItems, memberMatches, formatAccountNo } from '../data/index.js'
+import { todayISO, slotQuote, sortSlotItems, memberMatches, formatAccountNo } from '../data/index.js'
 import { Icon, Modal, hourLabel, AvatarGlyph } from '../components/ui.jsx'
 
 // "จองให้ลูกค้า" — admin books one or more slots for a phone/walk-in customer
 export default function BookForCustomerModal({ onClose, seed }) {
-  const { lang, members, courts, slotStatus, adminCreateMultiBooking } = useStore()
+  const { lang, members, courts, reloadCourts, slotStatus, adminCreateMultiBooking } = useStore()
   const th = lang === 'th'
   const [q, setQ] = useState('')
   const [customer, setCustomer] = useState(null)
@@ -22,14 +22,16 @@ export default function BookForCustomerModal({ onClose, seed }) {
   const [success, setSuccess] = useState(null)
   const [busy, setBusy] = useState(false)
 
+  useEffect(() => { reloadCourts().catch(() => {}) }, [reloadCourts])
+
   const court = courts.find((c) => c.id === courtId)
   const matches = q.trim()
     ? members.filter((m) => !m.suspended && memberMatches(m, q)).slice(0, 8)
     : []
 
-  const priceOf = (p) => {
-    const c = courts.find((x) => x.id === p.courtId)
-    return isPeak(p.hour, c, p.date) ? c.pricePeak : c.priceOff
+  const priceOf = (p, list = courts) => {
+    const c = list.find((x) => x.id === p.courtId)
+    return slotQuote(c, p.date, p.hour).price
   }
   const total = picks.reduce((s, p) => s + priceOf(p), 0)
   const isPicked = (h) => picks.some((p) => p.courtId === courtId && p.date === date && p.hour === h)
@@ -41,6 +43,13 @@ export default function BookForCustomerModal({ onClose, seed }) {
   const confirmBooking = async () => {
     setBusy(true)
     try {
+      const live = await reloadCourts()
+      const next = picks.reduce((s, p) => s + priceOf(p, live), 0)
+      if (next !== total) {
+        alert(t('priceChanged', lang))
+        setBusy(false)
+        return
+      }
       const bookings = await adminCreateMultiBooking({
         userId: guestMode ? null : customer.id,
         guest: guestMode ? guest : null,
@@ -164,14 +173,15 @@ export default function BookForCustomerModal({ onClose, seed }) {
           {Array.from({ length: court.close - court.open }, (_, i) => {
             const h = court.open + i
             const st = slotStatus(court, date, h)
-            const peak = isPeak(h, court, date)
+            const quote = slotQuote(court, date, h)
+            const peak = quote.peak
             const picked = isPicked(h)
             return (
               <button key={h} type="button"
                 className={`slot ${st} ${peak ? 'peak' : ''} ${picked ? 'selected' : ''}`}
                 disabled={st !== 'free' && !picked} onClick={() => togglePick(h)}>
                 {hourLabel(h)}
-                <small>{st === 'free' || picked ? `฿${peak ? court.pricePeak : court.priceOff}` : t('slot' + st[0].toUpperCase() + st.slice(1), lang)}</small>
+                <small>{st === 'free' || picked ? `฿${quote.price}` : t('slot' + st[0].toUpperCase() + st.slice(1), lang)}</small>
               </button>
             )
           })}

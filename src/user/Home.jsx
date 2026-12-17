@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from '../store.jsx'
 import { t, fmtDate } from '../i18n.js'
-import { todayISO, addDays, isPeak, sortSlotItems } from '../data/index.js'
+import { todayISO, addDays, slotQuote, sortSlotItems } from '../data/index.js'
 import { Icon, CalendarModal } from '../components/ui.jsx'
 import { TermsReadGate } from '../components/LegalHtml.jsx'
 import { legalHasText, pickLegal } from '../legalHtml.js'
@@ -10,7 +10,7 @@ import { legalHasText, pickLegal } from '../legalHtml.js'
 const TAKEN_REFRESH_MS = 20000
 
 export default function Home({ onCheckout, cartHost, codeHeld = false }) {
-  const { lang, courts, slotStatus, loadTakenSlots, settings } = useStore()
+  const { lang, courts, reloadCourts, slotStatus, loadTakenSlots, settings } = useStore()
   const [date, setDate] = useState(todayISO())
   const [calOpen, setCalOpen] = useState(false)
   const [selected, setSelected] = useState([]) // [{ courtId, hour }]
@@ -20,6 +20,9 @@ export default function Home({ onCheckout, cartHost, codeHeld = false }) {
 
   // switching date starts a fresh selection for that day
   useEffect(() => { setSelected([]) }, [date])
+
+  // Quote from the court document as it is now, not from a price cached earlier.
+  useEffect(() => { reloadCourts().catch(() => {}) }, [date, reloadCourts])
 
   // who booked what is not ours to read, so ask the server which slots on this
   // day are gone. Phones often skip `focus` when switching apps, so also ask on
@@ -79,19 +82,20 @@ export default function Home({ onCheckout, cartHost, codeHeld = false }) {
 
   const priceOf = (courtId, hour) => {
     const c = activeCourts.find((x) => x.id === courtId)
-    return isPeak(hour, c, date) ? c.pricePeak : c.priceOff
+    return slotQuote(c, date, hour).price
   }
   const total = selected.reduce((s, x) => s + priceOf(x.courtId, x.hour), 0)
 
+  const cartItems = () => sortSlotItems(selected.map((s) => ({ ...s, date })), courtOrder)
   const checkout = () => {
-    const cart = { date, items: sortSlotItems(selected, courtOrder) }
+    const cart = { date, items: cartItems() }
     const payTerms = pickLegal(settings, 'payTerms', lang)
     if (legalHasText(payTerms)) { setPayGate(true); return }
     onCheckout(cart)
   }
   const acceptPayTerms = () => {
     setPayGate(false)
-    onCheckout({ date, items: sortSlotItems(selected, courtOrder) })
+    onCheckout({ date, items: cartItems() })
   }
 
   const cartBar = selected.length > 0 && (
@@ -157,7 +161,7 @@ export default function Home({ onCheckout, cartHost, codeHeld = false }) {
                   <td className="avail-time">{String(hour).padStart(2, '0')}:00 - {String(hour + 1).padStart(2, '0')}:00</td>
                   {activeCourts.map((c) => {
                     const st = slotStatus(c, date, hour)
-                    const peak = isPeak(hour, c, date)
+                    const peak = slotQuote(c, date, hour).peak
                     const sel = isSelected(c.id, hour)
                     return (
                       <td key={c.id}>

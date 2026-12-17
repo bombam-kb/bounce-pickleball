@@ -10,7 +10,7 @@ import {
 } from 'firebase/firestore'
 import { auth, db, firebaseReady } from './firebase.js'
 import {
-  genRef, todayISO, isPeak, nowLocalISO, sortSlotItems, SEED_SETTINGS, SEED_PAYOUT,
+  genRef, todayISO, slotQuote, nowLocalISO, sortSlotItems, SEED_SETTINGS, SEED_PAYOUT,
   normalizePhone, hasContactPhone, ADJUST_LIMIT, newVoucherDates, voucherExpired,
 } from './data/index.js'
 import { sanitizeLegalHtml } from './legalHtml.js'
@@ -70,6 +70,17 @@ export function StoreProvider({ children }) {
     return sort ? r.sort(sort) : r
   }
   const errLog = (name) => (e) => console.error(`[Bounce] ${name} listener`, e)
+
+  // One-shot read of courts so a price edited in another session is what this
+  // page quotes. The snapshot listener still keeps the list live afterwards.
+  const reloadCourts = useCallback(async () => {
+    if (!firebaseReady) return []
+    const snap = await getDocs(collection(db, 'courts'))
+    const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+    list.sort((a, b) => (a.id < b.id ? -1 : 1))
+    setCourts(list)
+    return list
+  }, [])
 
   // ── public catalog (courts, settings): readable without auth, so
   //    subscribe once on mount. Demo data is loaded with `npm run seed`. ──
@@ -579,7 +590,8 @@ export function StoreProvider({ children }) {
     if (!uid) return []
     const existing = userId ? members.find((m) => m.id === userId) : null
 
-    const ordered = sortSlotItems(items, courts.map((c) => c.id))
+    const liveCourts = await reloadCourts()
+    const ordered = sortSlotItems(items, liveCourts.map((c) => c.id))
     const clash = ordered.some((it, i) =>
       ordered.some((o, j) => j !== i && o.courtId === it.courtId && o.date === it.date && o.hour === it.hour)
       || bookings.some((b) => b.courtId === it.courtId && b.date === it.date && b.hour === it.hour && b.status !== 'cancelled')
@@ -590,9 +602,11 @@ export function StoreProvider({ children }) {
     const createdAt = nowLocalISO()
     const ref = genRef()          // one reference for the whole booking session
     const newBookings = ordered.map((it) => {
-      const court = courts.find((c) => c.id === it.courtId)
+      const court = liveCourts.find((c) => c.id === it.courtId)
       if (!court) throw new Error('court_missing')
-      const base = (isPeak(it.hour, court, it.date) ? court.pricePeak : court.priceOff) * (duration / 60)
+      const quote = slotQuote(court, it.date, it.hour)
+      if (!quote.ok) throw new Error('price_missing')
+      const base = quote.price * (duration / 60)
       return {
         id: nid('b'), ref, userId: uid, courtId: it.courtId, date: it.date, hour: it.hour, duration,
         price: base, discount: 0, total: base, payMethod: 'counter',
@@ -632,7 +646,7 @@ export function StoreProvider({ children }) {
     const who = existing?.name ?? guest?.name ?? uid
     await logAdmin(`Booked ${newBookings.length} slot(s) for ${who}${guest && !userId ? ' (guest)' : ''} — ${lang === 'th' ? 'จองให้ลูกค้า (โทร/walk-in)' : 'manual booking (phone/walk-in)'}`)
     return newBookings
-  }, [courts, members, bookings, logAdmin, lang, settings])
+  }, [members, bookings, logAdmin, lang, settings, reloadCourts])
 
   const adminAdjustStamps = useCallback(async (userId, delta, reason) => {
     if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > ADJUST_LIMIT) return { error: 'bad' }
@@ -721,7 +735,7 @@ export function StoreProvider({ children }) {
 
   const value = {
     lang, switchLang, firebaseReady, authReady,
-    courts, members, bookings, vouchers, stampLog, settings, adminLog,
+    courts, reloadCourts, members, bookings, vouchers, stampLog, settings, adminLog,
     saveCourt, deleteCourt, updateCourt, updateMember, saveSettings,
     logAdmin,
     user, completeLineLogin, logout, saveMyPhone, isAdmin, adminLogin, adminLogout, resetDemo,
