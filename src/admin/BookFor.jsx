@@ -29,7 +29,7 @@ export default function BookForCustomerModal({ onClose, seed }) {
 
   const priceOf = (p) => {
     const c = courts.find((x) => x.id === p.courtId)
-    return isPeak(p.hour, c) ? c.pricePeak : c.priceOff
+    return isPeak(p.hour, c, p.date) ? c.pricePeak : c.priceOff
   }
   const total = picks.reduce((s, p) => s + priceOf(p), 0)
   const isPicked = (h) => picks.some((p) => p.courtId === courtId && p.date === date && p.hour === h)
@@ -164,7 +164,7 @@ export default function BookForCustomerModal({ onClose, seed }) {
           {Array.from({ length: court.close - court.open }, (_, i) => {
             const h = court.open + i
             const st = slotStatus(court, date, h)
-            const peak = isPeak(h, court)
+            const peak = isPeak(h, court, date)
             const picked = isPicked(h)
             return (
               <button key={h} type="button"

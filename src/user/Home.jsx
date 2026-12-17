@@ -79,7 +79,7 @@ export default function Home({ onCheckout, cartHost, codeHeld = false }) {
 
   const priceOf = (courtId, hour) => {
     const c = activeCourts.find((x) => x.id === courtId)
-    return isPeak(hour, c) ? c.pricePeak : c.priceOff
+    return isPeak(hour, c, date) ? c.pricePeak : c.priceOff
   }
   const total = selected.reduce((s, x) => s + priceOf(x.courtId, x.hour), 0)
 
@@ -157,7 +157,7 @@ export default function Home({ onCheckout, cartHost, codeHeld = false }) {
                   <td className="avail-time">{String(hour).padStart(2, '0')}:00 - {String(hour + 1).padStart(2, '0')}:00</td>
                   {activeCourts.map((c) => {
                     const st = slotStatus(c, date, hour)
-                    const peak = isPeak(hour, c)
+                    const peak = isPeak(hour, c, date)
                     const sel = isSelected(c.id, hour)
                     return (
                       <td key={c.id}>

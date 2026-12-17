@@ -80,7 +80,7 @@ export default function CourtQueue() {
       return { kind: 'booked', booking, member, past: isPastSlot(date, hour) }
     }
     if (isPastSlot(date, hour)) return { kind: 'past' }
-    return { kind: 'free', peak: isPeak(hour, court) }
+    return { kind: 'free', peak: isPeak(hour, court, date) }
   }
 
   const onCell = (court, hour, info) => {

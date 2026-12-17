@@ -37,7 +37,7 @@ export default function Analytics() {
   // peak vs off-peak
   const peakRev = inRange.filter((b) => {
     const c = courts.find((x) => x.id === b.courtId)
-    return isPeak(b.hour, c)
+    return isPeak(b.hour, c, b.date)
   }).reduce((s, b) => s + b.total, 0)
   const offRev = revenueRange - peakRev
 

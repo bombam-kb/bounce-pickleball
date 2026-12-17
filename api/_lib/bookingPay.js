@@ -343,7 +343,7 @@ export async function handleBookingPay(req, res) {
       if (it.hour < Number(court.open) || it.hour >= Number(court.close)) throw httpError(400, 'slot_closed')
       if ((court.blocked || []).some((b) => b.date === it.date && b.hour === it.hour)) throw httpError(400, 'slot_closed')
       if (!slotInWindow(it, settings)) throw httpError(400, 'slot_window')
-      const base = Number(isPeak(it.hour, court) ? court.pricePeak : court.priceOff)
+      const base = Number(isPeak(it.hour, court, it.date) ? court.pricePeak : court.priceOff)
       if (!Number.isFinite(base) || base < 0) throw httpError(500, 'price_missing')
       return { ...it, base }
     })

@@ -175,12 +175,44 @@ export const sortSlotItems = (items, courtIds = []) =>
     return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib)
   })
 
-/** Per-court peak window. End hour is exclusive. Missing fields default to 17:00–21:00, on. */
-export const isPeak = (hour, court) => {
-  if (!court || court.peakEnabled === false) return false
-  const from = court.peakFrom ?? 17
-  const to = court.peakTo ?? 21
-  return hour >= from && hour < to
+/** 0 = Sunday … 6 = Saturday, for a "YYYY-MM-DD" calendar day. -1 when not a date. */
+export const weekdayOf = (date) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ''))
+  if (!m) return -1
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()
+}
+
+export const PEAK_SPECIAL_MAX = 120
+
+/** Court's single legacy window, used for any day without its own row. */
+const legacyPeakDay = (court) => ({ on: true, from: court.peakFrom ?? 17, to: court.peakTo ?? 21 })
+
+/** Seven rows, Sunday first. Courts saved before per-day peaks get the old window every day. */
+export const peakWeek = (court) => {
+  const fallback = legacyPeakDay(court || {})
+  const rows = Array.isArray(court?.peakByDay) ? court.peakByDay : []
+  return Array.from({ length: 7 }, (_, i) => ({ ...fallback, ...(rows[i] || {}) }))
+}
+
+/**
+ * Peak window for one court on one day, or null when that day has none.
+ * A special date wins over the weekday row. End hour is exclusive.
+ */
+export const peakWindow = (court, date) => {
+  if (!court || court.peakEnabled === false) return null
+  const special = Array.isArray(court.peakSpecial) ? court.peakSpecial.find((s) => s?.date === date) : null
+  const wd = weekdayOf(date)
+  const day = special || (wd >= 0 ? peakWeek(court)[wd] : legacyPeakDay(court))
+  if (!day || day.on === false) return null
+  const from = Number(day.from)
+  const to = Number(day.to)
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return null
+  return { from, to }
+}
+
+export const isPeak = (hour, court, date) => {
+  const w = peakWindow(court, date)
+  return !!w && hour >= w.from && hour < w.to
 }
 
 export const COURTS = [
@@ -254,7 +286,7 @@ let bid = 0
 const B = (userId, courtId, dayOffset, hour, opts = {}) => {
   const date = addDays(T, dayOffset)
   const court = COURTS.find((c) => c.id === courtId)
-  const price = isPeak(hour, court) ? court.pricePeak : court.priceOff
+  const price = isPeak(hour, court, date) ? court.pricePeak : court.priceOff
   return {
     id: 'b' + ++bid, ref: 'BNC-' + String(1000 + bid),
     userId, courtId, date, hour, duration: 60,

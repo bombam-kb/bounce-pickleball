@@ -592,7 +592,7 @@ export function StoreProvider({ children }) {
     const newBookings = ordered.map((it) => {
       const court = courts.find((c) => c.id === it.courtId)
       if (!court) throw new Error('court_missing')
-      const base = (isPeak(it.hour, court) ? court.pricePeak : court.priceOff) * (duration / 60)
+      const base = (isPeak(it.hour, court, it.date) ? court.pricePeak : court.priceOff) * (duration / 60)
       return {
         id: nid('b'), ref, userId: uid, courtId: it.courtId, date: it.date, hour: it.hour, duration,
         price: base, discount: 0, total: base, payMethod: 'counter',

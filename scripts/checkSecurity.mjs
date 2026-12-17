@@ -16,6 +16,7 @@ import admin from 'firebase-admin'
 import { existsSync } from 'node:fs'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { initAdmin } from './lib/admin.mjs'
+import { isPeak } from '../src/data/index.js'
 
 const API_BASE = (process.argv.find((a) => a.startsWith('--api=')) || '').slice(6)
 const STAMP = Date.now().toString(36)
@@ -253,7 +254,7 @@ async function pickSlot(db, { peak: wantPeak } = {}) {
       for (let hour = Number(court.open); hour < Number(court.close); hour += 1) {
         if (booked.has(`${court.id}|${date}|${hour}`)) continue
         if ((court.blocked || []).some((b) => b.date === date && b.hour === hour)) continue
-        const peak = court.peakEnabled !== false && hour >= (court.peakFrom ?? 17) && hour < (court.peakTo ?? 21)
+        const peak = isPeak(hour, court, date)
         if (wantPeak === true && !peak) continue
         if (wantPeak === false && peak) continue
         const price = Number(peak ? court.pricePeak : court.priceOff)
@@ -300,21 +301,15 @@ async function testApi(token, db, victimVoucherId) {
   r = await post('/api/bookings/pay', { items, voucherId: victimVoucherId }, token)
   record(r.json?.error === 'voucher_invalid', "refuses another member's voucher", `got ${r.json?.error}`)
 
-  const peak = await pickSlot(db, { peak: true })
-  if (peak) {
-    const ownVoucher = `sectest_av_${STAMP}`
-    await db.collection('vouchers').doc(ownVoucher).set({
-      userId: ATTACKER, issued: '2026-01-01', expiry: null, used: false, source: 'stamps',
-    })
-    r = await post('/api/bookings/pay', {
-      items: [{ courtId: peak.courtId, date: peak.date, hour: peak.hour }],
-      voucherId: ownVoucher,
-    }, token)
-    record(r.json?.error === 'voucher_peak', 'refuses a free-hour code on a peak slot', `got ${r.json?.error}`)
-    await db.collection('vouchers').doc(ownVoucher).delete().catch(() => {})
-  } else {
-    record(false, 'refuses a free-hour code on a peak slot', 'no free peak slot to probe')
-  }
+  // Coupons are valid at peak too, so probe with one that has expired: it must
+  // be refused before any booking is written.
+  const expiredVoucher = `sectest_av_${STAMP}`
+  await db.collection('vouchers').doc(expiredVoucher).set({
+    userId: ATTACKER, issued: '2020-01-01', expiry: '2020-01-31', used: false, source: 'stamps',
+  })
+  r = await post('/api/bookings/pay', { items, voucherId: expiredVoucher }, token)
+  record(r.json?.error === 'voucher_invalid', 'refuses an expired coupon', `got ${r.json?.error}`)
+  await db.collection('vouchers').doc(expiredVoucher).delete().catch(() => {})
 
   // same real court, so this exercises the date guard rather than a bad id
   r = await post('/api/bookings/pay', {
@@ -339,8 +334,14 @@ async function testApi(token, db, victimVoucherId) {
   const leaked = (slots || []).flatMap((s) => Object.keys(s)).filter((k) => k !== 'courtId' && k !== 'hour')
   record(leaked.length === 0, 'slot availability leaks nothing but courtId and hour',
     leaked.length ? `also returned ${[...new Set(leaked)].join(', ')}` : '')
+  // signed-out visitors see occupancy too (the grid must not show taken hours
+  // as free), but still only court and hour
   r = await post('/api/slots/taken', { dates: [slot.date] }, '')
-  record(r.json?.error === 'auth', 'slot availability rejects anonymous callers', `got ${r.json?.error}`)
+  const anonSlots = r.json?.taken?.[slot.date]
+  const anonLeaked = (anonSlots || []).flatMap((s) => Object.keys(s)).filter((k) => k !== 'courtId' && k !== 'hour')
+  record(Array.isArray(anonSlots) && anonLeaked.length === 0,
+    'slot availability answers signed-out visitors with courtId and hour only',
+    Array.isArray(anonSlots) ? (anonLeaked.length ? `also returned ${[...new Set(anonLeaked)].join(', ')}` : '') : `got ${JSON.stringify(r.json).slice(0, 80)}`)
 
   r = await post('/api/auth/line', { code: 'not-a-real-code', redirectUri: 'https://evil.example/callback' })
   record(r.json?.error === 'badredirect', 'LINE exchange rejects an unlisted redirectUri', `got ${r.json?.error}`)

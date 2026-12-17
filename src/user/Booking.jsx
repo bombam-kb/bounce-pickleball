@@ -226,7 +226,7 @@ export default function Booking({ cart, onDone, onBack, initialVoucherId }) {
 
   const priced = items.map((it) => {
     const court = courts.find((c) => c.id === it.courtId)
-    const peak = isPeak(it.hour, court)
+    const peak = isPeak(it.hour, court, it.date)
     return { ...it, court, peak, price: peak ? (court?.pricePeak ?? 0) : (court?.priceOff ?? 0) }
   })
   const subtotal = priced.reduce((s, x) => s + x.price, 0)

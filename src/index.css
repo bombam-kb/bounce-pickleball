@@ -875,6 +875,28 @@ a { color: inherit; }
 .switch input:checked + .sl { background: var(--lime); }
 .switch input:checked + .sl::before { transform: translateX(19px); }
 
+/* Court peak schedule: weekly rows and special days */
+.peak-table { display: flex; flex-direction: column; gap: 6px; }
+.peak-row {
+  display: grid; grid-template-columns: 34px 46px minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center; gap: 8px;
+}
+.peak-head { font-size: 11px; font-weight: 700; color: var(--ink-3); }
+.peak-row.is-off b { color: var(--ink-3); }
+.peak-none { grid-column: span 2; }
+.peak-select { padding-top: 8px; padding-bottom: 8px; min-width: 0; }
+.peak-special {
+  display: grid; grid-template-columns: minmax(0, 1fr) 46px 36px;
+  grid-template-areas: 'date sw del' 'times times times';
+  align-items: center; gap: 8px; padding: 10px;
+  border: 2px solid var(--stroke); border-radius: var(--r-md); background: var(--paper);
+}
+.peak-special > input { grid-area: date; min-width: 0; }
+.peak-special > .switch { grid-area: sw; }
+.peak-special > button { grid-area: del; padding: 6px; justify-content: center; }
+.peak-times { grid-area: times; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
+.peak-special.is-past { opacity: 0.55; }
+
 /* admin mobile */
 .a-mobilenav { display: none; }
 @media (max-width: 860px) {
